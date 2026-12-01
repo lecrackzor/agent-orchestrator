@@ -100,7 +100,7 @@ func (s *Service) ClaimPR(ctx context.Context, id domain.SessionID, ref string, 
 	if s.scm == nil || s.prClaimer == nil {
 		return ClaimPRResult{}, ErrSCMUnavailable
 	}
-	repo, err := scmRepoForClaim(prURL)
+	repo, err := s.scmRepoForClaimViaDispatcher(prURL)
 	if err != nil {
 		return ClaimPRResult{}, err
 	}
@@ -272,6 +272,26 @@ func (s *Service) enrichClaimReviews(ctx context.Context, ref ports.SCMPRRef, ob
 	return ports.ReviewWriteReplace, nil
 }
 
+func (s *Service) scmRepoForClaimViaDispatcher(prURL string) (ports.SCMRepo, error) {
+	host, owner, name, _, err := parsePRURL(prURL)
+	if err != nil {
+		return ports.SCMRepo{}, ErrInvalidPRRef
+	}
+	// Ask the dispatcher which provider owns this host instead of guessing from
+	// the hostname: providerKey only knows GitHub, so any other forge (Forgejo,
+	// self-managed GitLab) would be misrouted before it is even tried.
+	if s.scm != nil {
+		probe := "https://" + host + "/" + owner + "/" + name + ".git"
+		if repo, ok := s.scm.ParseRepository(probe); ok {
+			return repo, nil
+		}
+	}
+	return ports.SCMRepo{Provider: providerKey(host), Host: host, Owner: owner, Name: name, Repo: owner + "/" + name}, nil
+}
+
+// scmRepoForClaim is the provider-agnostic repo mapping used when no live SCM
+// dispatcher is attached (and by the URL-shape tests). The service method above
+// consults the dispatcher first so a non-GitHub forge is routed to its adapter.
 func scmRepoForClaim(prURL string) (ports.SCMRepo, error) {
 	host, owner, name, _, err := parsePRURL(prURL)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sync"
 
+	scmforgejo "github.com/aoagents/agent-orchestrator/backend/internal/adapters/scm/forgejo"
 	scmgithub "github.com/aoagents/agent-orchestrator/backend/internal/adapters/scm/github"
 	scmgitlab "github.com/aoagents/agent-orchestrator/backend/internal/adapters/scm/gitlab"
 	scmmulti "github.com/aoagents/agent-orchestrator/backend/internal/adapters/scm/multi"
@@ -30,6 +31,14 @@ func startSCMObserver(ctx context.Context, store *sqlite.Store, lcm *lifecycle.M
 		logSCMProviderDisabled(logger, "github", ghErr)
 	} else {
 		named = append(named, scmmulti.NamedProvider{Key: "github", Provider: ghProvider})
+	}
+
+	if fjCfg, fjErr := scmforgejo.FromEnv(); fjErr != nil {
+		logSCMProviderDisabled(logger, "forgejo", fjErr)
+	} else if fjProvider, err := scmforgejo.NewProvider(fjCfg); err != nil {
+		logSCMProviderDisabled(logger, "forgejo", err)
+	} else {
+		named = append(named, scmmulti.NamedProvider{Key: "forgejo", Provider: fjProvider})
 	}
 
 	glProvider, glErr := newGitLabSCMProvider(gitlabCfg, logger)
@@ -104,6 +113,11 @@ func newMultiSCMProvider(gitlabCfg config.GitLabConfig, logger *slog.Logger) *sc
 	var named []scmmulti.NamedProvider
 	if gh, err := newGitHubSCMProvider(logger); err == nil {
 		named = append(named, scmmulti.NamedProvider{Key: "github", Provider: gh})
+	}
+	if fjCfg, err := scmforgejo.FromEnv(); err == nil {
+		if fj, ferr := scmforgejo.NewProvider(fjCfg); ferr == nil {
+			named = append(named, scmmulti.NamedProvider{Key: "forgejo", Provider: fj})
+		}
 	}
 	if gl, err := newGitLabSCMProvider(gitlabCfg, logger); err == nil {
 		named = append(named, scmmulti.NamedProvider{Key: "gitlab", Provider: gl})

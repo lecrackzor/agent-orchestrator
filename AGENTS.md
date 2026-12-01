@@ -165,3 +165,62 @@ Commit `openapi.yaml` and `frontend/src/api/schema.ts` together with the Go chan
 - Use conventional commit messages (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 - Explain intentional omissions in the PR body, especially when the TypeScript original had more behavior than the Go rewrite domain currently supports.
 - Run the narrowest relevant tests first, then the repo/CI commands that match the touched area.
+
+---
+
+## Fork-specific rules (orchestrator-forgejo)
+
+This checkout is a local fork adding a Forgejo SCM adapter. Everything above
+still applies.
+
+### Never push to GitHub
+
+`upstream` points at `github.com/OrchestratorInc/agent-orchestrator`. Its push URL
+is deliberately set to `DISABLED_no_push_to_github`; do not restore it.
+
+- **Allowed:** `git fetch upstream`, `git merge upstream/main`, `git rebase upstream/main`.
+- **Forbidden:** pushing to `upstream`, opening pull requests, or commenting on
+  GitHub — until the owner explicitly authorises contributing upstream.
+
+`origin` is `forgejo:jordan/orchestrator-forgejo.git` and is the only push target.
+
+### Sync from upstream
+
+```bash
+git fetch upstream --tags
+git merge upstream/main        # or: git rebase upstream/main
+```
+
+Local edits are confined to two places, so conflicts are predictable:
+
+- `backend/internal/adapters/scm/forgejo/` (new package; upstream has no such path)
+- `backend/internal/daemon/scm_wiring.go` (one import, one block)
+
+### Forgejo adapter
+
+```bash
+cd backend
+go build ./...
+go test ./internal/adapters/scm/...
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `AO_FORGEJO_ALLOWED_HOSTS` | Comma-separated hosts, port optional: `192.168.1.116:30142` |
+| `AO_FORGEJO_TOKEN` | Forgejo access token |
+| `AO_FORGEJO_SCHEME` | `http` (default) or `https` |
+
+Without both host list and token the adapter logs a disabled reason and the
+daemon runs GitHub/GitLab only.
+
+`ParseRepository` handles `forgejo:owner/name`, `ssh://`, `https://` and scp-style
+remotes, rejecting hosts outside the allow list. Discovery and action methods
+return empty results rather than wrong data until implemented:
+
+| Method | Forgejo endpoint |
+| --- | --- |
+| `ListPRsByRepo` | `GET /api/v1/repos/{owner}/{repo}/pulls?state=all&sort=updated` |
+| `FetchPullRequests` | `GET /api/v1/repos/{owner}/{repo}/pulls/{n}` |
+| CI state | `GET /api/v1/repos/{owner}/{repo}/commits/{sha}/statuses` |
+| `FetchReviewThreads` | `GET /api/v1/repos/{owner}/{repo}/pulls/{n}/reviews` |
+| Merge | `POST /api/v1/repos/{owner}/{repo}/pulls/{n}/merge` |
